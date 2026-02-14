@@ -39,9 +39,9 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-[100] px-6 py-4 flex justify-between items-center bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 transition-colors duration-300">
+    <nav className="fixed top-0 left-0 right-0 z-[100] px-6 py-4 flex justify-between items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-700 transition-colors duration-300">
       <div className="text-xl font-bold text-zinc-900 dark:text-white cursor-pointer tracking-tight" onClick={() => navigate('/')}>
-        SocialScheduler
+        ContentOrbit
       </div>
       
       <div className="flex items-center gap-4">

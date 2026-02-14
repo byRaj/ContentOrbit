@@ -1,28 +1,46 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { notifyAuthChange } from "../components/Navbar";
+import Sidebar from "../components/dashboard/Sidebar";
+import Statscards from "../components/dashboard/Statscards";
+import Usagebar from "../components/dashboard/Usagebar";
+import ConnectedAccounts from "../components/dashboard/ConnectedAccounts";
+import Createpostcard from "../components/dashboard/Createpostcard";
+import Postlist from "../components/dashboard/Postlist";
 
 const API_BASE = "http://127.0.0.1:8000/api";
 const FREE_PLAN_LIMIT = 5;
 
 function Dashboard() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [user, setUser] = useState(null);
+  const [connectMessage, setConnectMessage] = useState(null);
   const [posts, setPosts] = useState([]);
   const [content, setContent] = useState("");
   const [platform, setPlatform] = useState("instagram");
   const [scheduledTime, setScheduledTime] = useState("");
+
   const [userLoading, setUserLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
+
   const [userError, setUserError] = useState(null);
   const [postsError, setPostsError] = useState(null);
+
   const [createError, setCreateError] = useState("");
   const [createLoading, setCreateLoading] = useState(false);
+  const [mediaFile, setMediaFile] = useState(null);
+  const [resetFileKey, setResetFileKey] = useState(0);
 
   const token = localStorage.getItem("accessToken");
 
+  /* ================= USER FETCH ================= */
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      navigate("/login");
+      return;
+    }
 
     fetch(`${API_BASE}/auth/me/`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -34,7 +52,7 @@ function Dashboard() {
           navigate("/login", { replace: true });
           return null;
         }
-        if (!res.ok) throw new Error("Failed to load profile");
+        if (!res.ok) throw new Error();
         return res.json();
       })
       .then((data) => {
@@ -44,6 +62,7 @@ function Dashboard() {
       .finally(() => setUserLoading(false));
   }, [token, navigate]);
 
+  /* ================= POSTS FETCH ================= */
   useEffect(() => {
     if (!token) return;
 
@@ -51,8 +70,7 @@ function Dashboard() {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => {
-        if (res.status === 401) return [];
-        if (!res.ok) throw new Error("Failed to load posts");
+        if (!res.ok) throw new Error();
         return res.json();
       })
       .then((data) => setPosts(Array.isArray(data) ? data : []))
@@ -60,6 +78,20 @@ function Dashboard() {
       .finally(() => setPostsLoading(false));
   }, [token]);
 
+  /* ================= CONNECT CALLBACK (URL params) ================= */
+  useEffect(() => {
+    const connected = searchParams.get("connected");
+    const message = searchParams.get("message");
+    if (connected === "twitter") {
+      setConnectMessage({ type: "success", text: "Twitter connected successfully." });
+      setSearchParams({}, { replace: true });
+    } else if (connected === "error") {
+      setConnectMessage({ type: "error", text: message || "Connection failed." });
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  /* ================= CREATE POST ================= */
   const handleCreatePost = async (e) => {
     e.preventDefault();
     setCreateError("");
@@ -70,18 +102,32 @@ function Dashboard() {
       : new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
     try {
-      const response = await fetch(`${API_BASE}/posts/`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          content,
-          platform,
-          scheduled_time: timeToSend,
-        }),
-      });
+      let response;
+      if (mediaFile) {
+        const formData = new FormData();
+        formData.append("content", content);
+        formData.append("platform", platform);
+        formData.append("scheduled_time", timeToSend);
+        formData.append("media", mediaFile);
+        response = await fetch(`${API_BASE}/posts/`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
+      } else {
+        response = await fetch(`${API_BASE}/posts/`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            content,
+            platform,
+            scheduled_time: timeToSend,
+          }),
+        });
+      }
 
       const data = await response.json();
 
@@ -89,9 +135,12 @@ function Dashboard() {
         setCreateError(data.error || data.detail || "Failed to create post.");
         return;
       }
-      setPosts([data, ...posts]);
+
+      setPosts((prev) => [data, ...prev]);
       setContent("");
       setScheduledTime("");
+      setMediaFile(null);
+      setResetFileKey((k) => k + 1);
     } catch {
       setCreateError("Something went wrong. Please try again.");
     } finally {
@@ -99,11 +148,13 @@ function Dashboard() {
     }
   };
 
+  /* ================= PLAN LOGIC ================= */
   const plan = user?.profile?.plan || "free";
   const postsUsed = user?.profile?.posts_used_this_month ?? 0;
   const limit = plan === "free" ? FREE_PLAN_LIMIT : 999;
   const remaining = Math.max(0, limit - postsUsed);
-  const usagePercent = limit > 0 ? Math.min(100, (postsUsed / limit) * 100) : 0;
+  const usagePercent =
+    limit > 0 ? Math.min(100, (postsUsed / limit) * 100) : 0;
 
   const defaultDatetime = () => {
     const d = new Date();
@@ -113,62 +164,72 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
-      {/* Sidebar */}
-      <aside className="fixed left-0 top-0 bottom-0 w-64 bg-zinc-900/95 border-r border-zinc-800 flex flex-col">
-        <div className="p-6 border-b border-zinc-800">
-          <span className="text-xl font-bold text-white tracking-tight">SocialScheduler</span>
-        </div>
-        <nav className="p-4 flex-1">
-          <a
-            href="/dashboard"
-            className="flex items-center gap-3 px-4 py-3 rounded-lg bg-indigo-500/15 text-indigo-400 font-medium"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6z" />
-            </svg>
-            Dashboard
-          </a>
-        </nav>
-      </aside>
+      {/* Subtle background gradient */}
+      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_80%_50%_at_50%_-20%,rgba(99,102,241,0.08),transparent)]" aria-hidden />
+      <div className="fixed right-0 top-0 bottom-0 w-1/3 pointer-events-none bg-gradient-to-l from-indigo-500/[0.02] to-transparent" aria-hidden />
 
-      {/* Main content */}
-      <main className="flex-1 ml-64 p-8">
+      <Sidebar />
+
+      <main className="flex-1 ml-64 p-8 relative">
         <div className="max-w-4xl mx-auto space-y-8">
-          <header>
-            <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-            <p className="text-zinc-400 mt-1">Manage your scheduled posts</p>
+          <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-white">
+                Dashboard
+              </h1>
+              <p className="text-zinc-500 mt-1.5 text-sm">
+                Manage your scheduled posts and track usage
+              </p>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-800/80 border border-zinc-700/50 text-zinc-400 text-sm">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              All systems operational
+            </div>
           </header>
 
-          {/* Stats cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-5 shadow-lg">
-              <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">Plan</p>
-              <p className="mt-1 text-lg font-semibold text-white capitalize">{userLoading ? "—" : plan}</p>
-            </div>
-            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-5 shadow-lg">
-              <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">Posts used</p>
-              <p className="mt-1 text-lg font-semibold text-white">{userLoading ? "—" : postsUsed}</p>
-            </div>
-            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-5 shadow-lg">
-              <p className="text-xs font-medium text-zinc-500 uppercase tracking-wider">Remaining</p>
-              <p className="mt-1 text-lg font-semibold text-indigo-400">{userLoading ? "—" : remaining}</p>
-            </div>
-          </div>
+          {/* Stats */}
+          <Statscards
+            plan={plan}
+            postsUsed={postsUsed}
+            remaining={remaining}
+            loading={userLoading}
+          />
 
-          {/* Usage progress bar */}
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-5 shadow-lg">
-            <div className="flex justify-between text-sm mb-2">
-              <span className="text-zinc-400">Monthly usage</span>
-              <span className="text-zinc-300">{postsUsed} / {limit}</span>
+          {/* Usage Bar */}
+          <Usagebar
+            postsUsed={postsUsed}
+            limit={limit}
+            usagePercent={usagePercent}
+          />
+
+          {/* Connected accounts */}
+          <ConnectedAccounts token={token} />
+
+          {/* Connect success/error message */}
+          {connectMessage && (
+            <div
+              className={`rounded-xl px-4 py-3 flex items-center justify-between ${
+                connectMessage.type === "success"
+                  ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
+                  : "bg-red-500/10 border border-red-500/30 text-red-400"
+              }`}
+            >
+              <span className="text-sm">{connectMessage.text}</span>
+              <button
+                type="button"
+                onClick={() => setConnectMessage(null)}
+                className="text-current opacity-70 hover:opacity-100"
+                aria-label="Dismiss"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
             </div>
-            <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-indigo-500 transition-all duration-500"
-                style={{ width: `${usagePercent}%` }}
-              />
-            </div>
-          </div>
+          )}
 
           {/* User/API errors */}
           {userError && (
@@ -180,126 +241,36 @@ function Dashboard() {
             </div>
           )}
 
-          {/* Create post card */}
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 shadow-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-zinc-800">
-              <h2 className="text-lg font-semibold text-white">Create post</h2>
-              <p className="text-sm text-zinc-500 mt-0.5">Schedule a new post</p>
-            </div>
-            <form onSubmit={handleCreatePost} className="p-6 space-y-5">
-              {createError && (
-                <div className="rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 text-sm">
-                  {createError}
-                </div>
-              )}
-              <div>
-                <label className="block text-sm font-medium text-zinc-400 mb-2" htmlFor="content">
-                  Content
-                </label>
-                <textarea
-                  id="content"
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  placeholder="What's on your mind?"
-                  rows={4}
-                  className="w-full px-4 py-3 rounded-lg bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all resize-none"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-sm font-medium text-zinc-400 mb-2" htmlFor="platform">
-                    Platform
-                  </label>
-                  <select
-                    id="platform"
-                    value={platform}
-                    onChange={(e) => setPlatform(e.target.value)}
-                    className="w-full px-4 py-3 rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all"
-                  >
-                    <option value="instagram">Instagram</option>
-                    <option value="twitter">Twitter</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-zinc-400 mb-2" htmlFor="scheduled_time">
-                    Schedule date & time
-                  </label>
-                  <input
-                    id="scheduled_time"
-                    type="datetime-local"
-                    value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
-                    min={defaultDatetime()}
-                    className="w-full px-4 py-3 rounded-lg bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all [color-scheme:dark]"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={createLoading || (plan === "free" && postsUsed >= FREE_PLAN_LIMIT)}
-                className="w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {createLoading ? (
-                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                ) : (
-                  "Schedule post"
-                )}
-              </button>
-            </form>
-          </div>
+          {/* Create Post */}
+          <Createpostcard
+            content={content}
+            setContent={setContent}
+            platform={platform}
+            setPlatform={setPlatform}
+            scheduledTime={scheduledTime}
+            setScheduledTime={setScheduledTime}
+            mediaFile={mediaFile}
+            setMediaFile={setMediaFile}
+            resetFileKey={resetFileKey}
+            createError={createError}
+            createLoading={createLoading}
+            onSubmit={handleCreatePost}
+            plan={plan}
+            postsUsed={postsUsed}
+            freePlanLimit={FREE_PLAN_LIMIT}
+            defaultDatetime={defaultDatetime}
+          />
 
-          {/* Posts list */}
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800 shadow-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-zinc-800">
-              <h2 className="text-lg font-semibold text-white">Your posts</h2>
-              <p className="text-sm text-zinc-500 mt-0.5">Scheduled and published</p>
-            </div>
-            <div className="p-6">
-              {postsLoading ? (
-                <div className="flex items-center justify-center py-12 gap-2 text-zinc-500">
-                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  Loading posts…
-                </div>
-              ) : postsError ? (
-                <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 px-4 py-3 text-sm">
-                  {postsError}
-                </div>
-              ) : posts.length === 0 ? (
-                <div className="text-center py-12 text-zinc-500">
-                  <p>No posts yet. Create your first one above.</p>
-                </div>
-              ) : (
-                <ul className="space-y-4">
-                  {posts.map((post) => (
-                    <li
-                      key={post.id}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-4 hover:border-zinc-700 transition-colors"
-                    >
-                      <p className="text-zinc-200 whitespace-pre-wrap">{post.content}</p>
-                      <div className="mt-3 flex items-center gap-3 text-sm text-zinc-500">
-                        <span className="capitalize">{post.platform}</span>
-                        <span>·</span>
-                        <span className="capitalize">{post.status || "scheduled"}</span>
-                        {post.scheduled_time && (
-                          <>
-                            <span>·</span>
-                            <span>{new Date(post.scheduled_time).toLocaleString()}</span>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+          {/* Posts List */}
+          <Postlist
+            posts={posts}
+            postsLoading={postsLoading}
+            postsError={postsError}
+            token={token}
+            onPostUpdated={(updated) =>
+              setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+            }
+          />
         </div>
       </main>
     </div>

@@ -32,7 +32,13 @@ function Login() {
         }),
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        setError("Server returned an invalid response. Is the backend running on http://127.0.0.1:8000?");
+        return;
+      }
 
       if (response.ok) {
         localStorage.setItem("accessToken", data.access);
@@ -42,7 +48,10 @@ function Login() {
         setError(data.detail || "Invalid credentials. Please try again.");
       }
     } catch (err) {
-      setError("Something went wrong. Please check your connection.");
+      const message = err.message && err.message.includes("Failed to fetch")
+        ? "Cannot reach the server. Make sure the Django backend is running (e.g. python manage.py runserver)."
+        : "Something went wrong. Please check your connection.";
+      setError(message);
     } finally {
       setIsLoading(false);
     }

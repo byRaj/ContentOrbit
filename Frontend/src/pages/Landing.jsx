@@ -251,7 +251,7 @@ function Landing() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16 text-left">
               <div className="col-span-2 md:col-span-1">
                 <div className="text-xl font-bold text-zinc-900 dark:text-white mb-4 tracking-tight">
-                  SocialScheduler
+                  ContentOrbit
                 </div>
                 <p className="text-zinc-500 dark:text-zinc-400 text-sm mb-6 leading-relaxed max-w-xs">
                   The robust social media automation platform for creators, brands, and agencies.
@@ -316,7 +316,7 @@ function Landing() {
             </div>
 
             <div className="pt-8 border-t border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-zinc-500">
-              <p>© {new Date().getFullYear()} SocialScheduler. All rights reserved.</p>
+              <p>© {new Date().getFullYear()} ContentOrbit. All rights reserved.</p>
               <div className="flex gap-6">
                 <a href="#" className="hover:text-zinc-900 dark:hover:text-white transition-colors">Privacy Policy</a>
                 <a href="#" className="hover:text-zinc-900 dark:hover:text-white transition-colors">Terms of Service</a>
